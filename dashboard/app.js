@@ -153,7 +153,7 @@
     const byCat = new Map();
     for (const r of DATA.rows) {
       const cat = r.category || 'Other';
-      if (!byCat.has(cat)) byCat.set(cat, { multiple: r.base_multiple ?? DATA.model.base_multiple, rows: 0 });
+      if (!byCat.has(cat)) byCat.set(cat, { multiple: r.base_multiple ?? DATA.model.base_multiple, rows: 0, peers: r.peer_count ?? 0 });
       byCat.get(cat).rows += 1;
     }
     return [...byCat.entries()].sort((a, b) => b[1].multiple - a[1].multiple);
@@ -184,11 +184,11 @@
   }
 
   function exportCsv() {
-    const head = 'rank,name,category,chains,tvl_usd,change_7d,age_days,category_multiple,implied_value_usd';
+    const head = 'rank,name,category,chains,tvl_usd,change_7d,age_days,category_multiple,peer_count,implied_value_usd';
     const lines = sorted(visibleRows()).map((r) => [
       r.rank, '"' + r.name.replace(/"/g, '""') + '"', '"' + (r.category || '') + '"',
       '"' + (r.chains || []).join(' ') + '"', r.tvl_usd, r.change_7d ?? '', r.age_days ?? '',
-      r.base_multiple ?? '', r.implied_value_usd,
+      r.base_multiple ?? '', r.peer_count ?? '', r.implied_value_usd,
     ].join(','));
     const blob = new Blob([[head, ...lines].join('\n')], { type: 'text/csv' });
     const a = h('a', { href: URL.createObjectURL(blob), download: 'token-radar-board.csv' });
@@ -289,7 +289,7 @@
   function modelPanel() {
     const m = DATA.model;
     const multRows = categoryMultiples().map(([cat, info]) =>
-      h('tr', null, h('th', { text: cat }), h('td', { class: 'num', text: info.multiple.toFixed(4) }), h('td', { class: 'num', text: String(info.rows) })));
+      h('tr', null, h('th', { text: cat }), h('td', { class: 'num', text: info.multiple.toFixed(4) }), h('td', { class: 'num', text: String(info.peers) }), h('td', { class: 'num', text: String(info.rows) })));
     return h('section', { class: 'panel model' },
       h('h2', { text: 'How implied value is computed' }),
       h('p', { class: 'sub', text: 'Every row is scored by one function of the snapshot figures. No protocol name is special-cased, and no row is hand-picked.' }),
@@ -297,7 +297,7 @@
       h('p', { class: 'sub', text: 'The category multiple is not a constant: it is the median market-cap / TVL ratio of the token-bearing protocols in the same category, read off this snapshot, clamped to [0.05, 2.5]. A category with fewer than 3 priced peers uses the global median. Each row\'s own multiple is shown in the board and in its detail view, and the page recomputes every row from it.' }),
       h('table', null,
         h('caption', { class: 'sub', text: 'Category multiples in force on this board' }),
-        h('thead', null, h('tr', null, h('th', { scope: 'col', text: 'Category' }), h('th', { scope: 'col', text: 'Multiple' }), h('th', { scope: 'col', text: 'Board rows' }))),
+        h('thead', null, h('tr', null, h('th', { scope: 'col', text: 'Category' }), h('th', { scope: 'col', text: 'Multiple' }), h('th', { scope: 'col', text: 'Priced peers' }), h('th', { scope: 'col', text: 'Board rows' }))),
         h('tbody', null, multRows)),
       h('p', { class: 'sub', text: 'TVL and seven-day growth come from the snapshot. Age is the time since the protocol was first listed, the best record of how long it has run with no token; an unlisted age uses ' + m.unknown_age_days + ' days. The early radar is every pre-token protocol below the watchlist floor, by TVL, and the live-token protocols are set aside with their market caps shown.' }));
   }
@@ -324,6 +324,7 @@
         h('div', { class: 'equation' },
           h('div', null, h('span', { text: 'TVL' }), h('b', { class: 'num', text: usd(row.tvl_usd) })),
           h('div', null, h('span', { text: 'Category multiple' }), h('b', { class: 'num', text: String(row.base_multiple) })),
+          h('div', null, h('span', { text: 'Priced peers behind it' }), h('b', { class: 'num', text: String(row.peer_count ?? 'n/a') })),
           h('div', null, h('span', { text: 'Seven-day growth' }), h('b', { class: 'num', text: pct(row.change_7d) })),
           h('div', null, h('span', { text: 'Age with no token' }), h('b', { class: 'num', text: age(row.age_days) })),
           h('div', null, h('span', { text: 'Growth multiplier' }), h('b', { class: 'num', text: String(row.growth_multiplier) })),
