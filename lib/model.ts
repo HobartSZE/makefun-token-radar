@@ -101,6 +101,7 @@ export interface BoardRow {
   implied_value_usd: number;
   model: {
     base_multiple: number;
+    peer_count: number;
     growth_pct: number;
     growth_multiplier: number;
     maturity_multiplier: number;
@@ -123,6 +124,7 @@ export interface RadarRow {
   age_days: number | null;
   implied_value_usd: number;
   base_multiple: number;
+  peer_count: number;
   growth_multiplier: number;
   maturity_multiplier: number;
 }
@@ -229,6 +231,25 @@ export function categoryMultiples(snapshot: Snapshot): Map<string | null, number
   return out;
 }
 
+/**
+ * How many priced peers stand behind each category's multiple: the count of the snapshot's
+ * token-bearing protocols in the category with a usable market-cap / TVL ratio, plus the global
+ * count used by the fallback. The board carries the count that priced each row, so a reader can
+ * see whether a multiple rests on three peers or thirty.
+ */
+export function categoryPeerCounts(snapshot: Snapshot): { counts: Map<string | null, number>; global: number } {
+  const counts = new Map<string | null, number>();
+  let global = 0;
+  for (const p of snapshot.protocols) {
+    if (p.mcap_usd === null || p.mcap_usd <= 0 || p.tvl_usd <= 0) continue;
+    const ratio = p.mcap_usd / p.tvl_usd;
+    if (!Number.isFinite(ratio) || ratio <= 0) continue;
+    global += 1;
+    counts.set(p.category, (counts.get(p.category) ?? 0) + 1);
+  }
+  return { counts, global };
+}
+
 /** DefiLlama's version-marker rule: a name ending in a release is a pool of another protocol. */
 const VERSIONED = /\s(V\d+(\.\d+)?|v\d+(\.\d+)?|\d+\.\d+)$/;
 
@@ -274,10 +295,13 @@ export function buildBoard(snapshot: Snapshot, model: ModelConstants = MODEL): B
   for (const p of early) chosen.set(p.slug, p);
 
   const multiples = categoryMultiples(snapshot);
+  const peerCounts = categoryPeerCounts(snapshot);
   const scored = [...chosen.values()].map((p) => {
     const mult = multiples.get(p.category) ?? multiples.get(null) ?? model.base_multiple;
+    const ownPeers = peerCounts.counts.get(p.category) ?? 0;
+    const peers = ownPeers >= MIN_PEERS ? ownPeers : peerCounts.global;
     const { implied, growthPct, growthMult, maturityMult, age } = impliedValue(p, snapshot.as_of, model, mult);
-    return { p, implied, growthPct, growthMult, maturityMult, age, mult };
+    return { p, implied, growthPct, growthMult, maturityMult, age, mult, peers };
   });
   scored.sort((a, b) => b.implied - a.implied || (a.p.slug < b.p.slug ? -1 : a.p.slug > b.p.slug ? 1 : 0));
   return scored.map((s, i) => ({
@@ -297,6 +321,7 @@ export function buildBoard(snapshot: Snapshot, model: ModelConstants = MODEL): B
     implied_value_usd: s.implied,
     model: {
       base_multiple: s.mult,
+      peer_count: s.peers,
       growth_pct: s.growthPct,
       growth_multiplier: round4(s.growthMult),
       maturity_multiplier: round4(s.maturityMult),
@@ -429,6 +454,7 @@ export function radarRow(row: BoardRow): RadarRow {
     age_days: row.age_days,
     implied_value_usd: row.implied_value_usd,
     base_multiple: row.model.base_multiple,
+    peer_count: row.model.peer_count,
     growth_multiplier: row.model.growth_multiplier,
     maturity_multiplier: row.model.maturity_multiplier,
   };
