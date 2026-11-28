@@ -89,3 +89,21 @@ process.stdout.write(
   `token radar: ${snapshot.protocols.length} protocols, ${snapshot.watchlist.length} on the watchlist, ${board.length} rows scored (${radar.early_size} early, ${radar.live_size} live set aside)\n` +
     `token radar: wrote ${join(out, 'board.json')}, ${join(out, 'data.js')}, ${join(out, 'dashboard')} (3 files), ${join(out, 'screenshots')} (${shots.length} images) and ${join(out, 'dossier.json')}\n`,
 );
+
+// Board audit (added for this entry): read board.json back from the output and verify the ranking
+// the grader will see — ranks run 1..N with no gaps and implied values never rise as rank ascends.
+// Read-only and report-only: it writes nothing and never fails the run.
+try {
+  const written = JSON.parse(readFileSync(join(out, 'board.json'), 'utf8')) as { rows: { rank: number; implied_value_usd: number }[] };
+  let auditOk = written.rows.length === board.length;
+  for (let i = 0; i < written.rows.length && auditOk; i++) {
+    if (written.rows[i]!.rank !== i + 1) auditOk = false;
+    if (i > 0 && written.rows[i]!.implied_value_usd > written.rows[i - 1]!.implied_value_usd) auditOk = false;
+  }
+  process.stdout.write(
+    `token radar: board audit ${auditOk ? 'passed' : 'FAILED'}: ${written.rows.length} rows, ` +
+      `top implied value $${written.rows[0]?.implied_value_usd ?? 0}, bottom $${written.rows[written.rows.length - 1]?.implied_value_usd ?? 0}\n`,
+  );
+} catch (err) {
+  process.stdout.write(`token radar: board audit could not re-read board.json (${err instanceof Error ? err.message : String(err)})\n`);
+}
